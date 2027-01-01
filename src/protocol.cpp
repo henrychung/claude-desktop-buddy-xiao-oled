@@ -57,6 +57,8 @@ static void handleCommand(const char* cmd, JsonDocument& doc, const DeviceInfo& 
     data["sys"]["heap"] = dev.freeHeap;
     data["stats"]["appr"] = dev.approved;
     data["stats"]["deny"] = dev.denied;
+    data["stats"]["vel"] = dev.replyS;
+    data["stats"]["lvl"] = dev.level;
   } else if (!strcmp(cmd, "name")) {
     r.newName = asciiText(doc["name"], 20);
     ack["ok"] = !r.newName.empty();
@@ -74,6 +76,11 @@ static void applySnapshot(JsonDocument& doc, BuddyState& st) {
   st.total = doc["total"] | st.total;
   st.running = doc["running"] | st.running;
   st.waiting = doc["waiting"] | st.waiting;
+  if (doc["tokens"].is<uint32_t>()) {
+    st.hasTokens = true;
+    st.tokens = doc["tokens"];
+  }
+  st.tokensToday = doc["tokens_today"] | st.tokensToday;
   if (doc["msg"].is<const char*>()) st.msg = asciiText(doc["msg"]);
   if (doc["entries"].is<JsonArray>()) st.entry = asciiText(doc["entries"][0]);
 

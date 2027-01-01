@@ -4,6 +4,7 @@
 #include <clib/u8g2.h>
 
 #include "protocol.h"
+#include "stats.h"
 
 // Draws one 128x64 frame. Free of Arduino calls, so it also compiles on a
 // computer.
@@ -15,12 +16,16 @@ enum class Screen {
   Attention,  // Claude is waiting, but not for something we can answer
   Prompt,     // approve or deny
   Sent,       // decision sent, waiting for the desktop to move on
+  Mood,       // mood, fed and level
+  Stats,      // counts and tokens
 };
 
 struct UiModel {
   Screen screen = Screen::Offline;
   const BuddyState* state = nullptr;
+  const Stats* stats = nullptr;
   std::string name;        // name to look for in the desktop's device list
+  std::string displayName; // name given to it from the desktop
   int32_t passkey = 0;
   bool connected = false;  // BLE link is up
   bool celebrate = false;  // Claude just finished a turn

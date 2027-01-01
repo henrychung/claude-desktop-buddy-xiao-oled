@@ -7,8 +7,10 @@
 #include <esp_mac.h>
 
 #include "ble_bridge.h"
+#include "pager.h"
 #include "pins.h"
 #include "protocol.h"
+#include "stats.h"
 #include "ui.h"
 
 static constexpr uint32_t FRAME_MS = 40;
@@ -43,6 +45,7 @@ class Button {
     stable_ = raw_;
     return stable_;
   }
+  bool down() const { return stable_; }
 
  private:
   uint8_t pin_;
@@ -57,7 +60,8 @@ static LineReader usbLine, bleLine;
 static BuddyState state;
 static std::string btName;       // fixed; what the desktop's scan list shows
 static std::string displayName;  // can be changed from the desktop
-static uint32_t approvedCount = 0, deniedCount = 0;
+static Stats stats;
+static Pager pager;
 
 static bool     live = false;    // heard from the desktop recently
 static uint32_t lastRxMs = 0;
@@ -81,8 +85,10 @@ static void onLine(const std::string& line, uint32_t now) {
   dev.secure = bleSecure();
   dev.uptimeS = now / 1000;
   dev.freeHeap = ESP.getFreeHeap();
-  dev.approved = approvedCount;
-  dev.denied = deniedCount;
+  dev.approved = stats.approved;
+  dev.denied = stats.denied;
+  dev.replyS = stats.medianReplyS();
+  dev.level = stats.level();
 
   const BuddyState before = state;
   MsgResult r = handleLine(line.data(), line.size(), dev, state);
@@ -102,6 +108,9 @@ static void onLine(const std::string& line, uint32_t now) {
     activityMs = now;
   }
   if (r.kind != MsgKind::Snapshot) return;
+
+  // Saved once per 5K tokens rather than on every message, to spare the flash.
+  if (state.hasTokens && stats.onDesktopTokens(state.tokens)) prefs.putUInt("tok", stats.tokens);
 
   bool lost = answered && now - answeredMs > RESEND_MS;
   if (state.promptId != before.promptId || (lost && !state.promptId.empty())) {
@@ -140,7 +149,7 @@ static void pollInput(uint32_t now) {
   }
 }
 
-static Screen pickScreen() {
+static Screen mainScreen() {
   if (blePasskey() >= 0) return Screen::Passkey;
   if (!live) return Screen::Offline;
   if (!state.promptId.empty()) return answered ? Screen::Sent : Screen::Prompt;
@@ -148,21 +157,38 @@ static Screen pickScreen() {
   return Screen::Status;
 }
 
+// The extra pages only ever cover the quiet screens.
+static bool pagesAllowed(Screen main) { return main == Screen::Status || main == Screen::Offline; }
+
+static Screen pickScreen() {
+  Screen main = mainScreen();
+  if (!pager.page() || !pagesAllowed(main)) return main;
+  return pager.page() == 1 ? Screen::Mood : Screen::Stats;
+}
+
 static void answer(bool approve, uint32_t now) {
   if (!sendAll(permissionReply(state.promptId, approve))) return;
   answered = true;
   answeredYes = approve;
   answeredMs = now;
-  if (approve) prefs.putUInt("appr", ++approvedCount);
-  else prefs.putUInt("deny", ++deniedCount);
+  if (approve) {
+    stats.onApprove((now - promptMs) / 1000);
+    prefs.putUInt("appr", stats.approved);
+    prefs.putBytes("reply", stats.replyS, stats.replyCount * sizeof(stats.replyS[0]));
+  } else {
+    stats.onDeny();
+    prefs.putUInt("deny", stats.denied);
+  }
 }
 
 static void pollButtons(uint32_t now) {
   bool yes = btnApprove.pressed(now);
   bool no = btnDeny.pressed(now);
+  Screen main = mainScreen();
+  pager.update(now, yes, btnApprove.down(), no, pagesAllowed(main));
   if (!yes && !no) return;
   activityMs = now;
-  if (pickScreen() != Screen::Prompt || now - promptMs < PROMPT_ARM_MS) return;
+  if (main != Screen::Prompt || now - promptMs < PROMPT_ARM_MS) return;
   answer(yes && !no, now);  // both at once: deny
 }
 
@@ -187,7 +213,9 @@ static void render(uint32_t now) {
   UiModel m;
   m.screen = screen;
   m.state = &state;
+  m.stats = &stats;
   m.name = btName;
+  m.displayName = displayName;
   m.passkey = blePasskey();
   m.connected = bleConnected();
   m.celebrate = (int32_t)(celebrateUntil - now) > 0 && celebrateUntil;
@@ -222,8 +250,10 @@ void setup() {
 
   prefs.begin("buddy");
   displayName = prefs.getString("name", name).c_str();
-  approvedCount = prefs.getUInt("appr", 0);
-  deniedCount = prefs.getUInt("deny", 0);
+  stats.approved = prefs.getUInt("appr", 0);
+  stats.denied = prefs.getUInt("deny", 0);
+  stats.tokens = prefs.getUInt("tok", 0);
+  stats.replyCount = prefs.getBytes("reply", stats.replyS, sizeof(stats.replyS)) / sizeof(stats.replyS[0]);
 
   render(millis());
   bleInit(name);

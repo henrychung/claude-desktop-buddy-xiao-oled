@@ -9,6 +9,9 @@ struct BuddyState {
   int total = 0;
   int running = 0;
   int waiting = 0;
+  bool hasTokens = false;  // the desktop has sent a token total
+  uint32_t tokens = 0;     // since the desktop app started
+  uint32_t tokensToday = 0;
   std::string msg;
   std::string entry;       // newest transcript line
   std::string promptId;    // empty when nothing needs approval
@@ -32,6 +35,8 @@ struct DeviceInfo {
   uint32_t freeHeap = 0;
   uint32_t approved = 0;
   uint32_t denied = 0;
+  uint32_t replyS = 0;
+  uint32_t level = 0;
 };
 
 struct MsgResult {

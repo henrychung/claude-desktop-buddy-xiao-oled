@@ -187,6 +187,53 @@ static void drawSent(u8g2_t* g, const UiModel& m) {
   buddy(g, (W - 32) / 2, 32, m.approved ? Mood::Happy : Mood::Idle, m.now);
 }
 
+static void heart(u8g2_t* g, int x, int y, bool filled) {
+  static const uint8_t FULL[] = {0xC6, 0, 0xEF, 1, 0xFF, 1, 0xFF, 1, 0xFE, 0, 0x7C, 0, 0x38, 0, 0x10, 0};
+  static const uint8_t HOLLOW[] = {0xC6, 0, 0x29, 1, 0x11, 1, 0x01, 1, 0x82, 0, 0x44, 0, 0x28, 0, 0x10, 0};
+  u8g2_DrawXBM(g, x, y, 9, 8, filled ? FULL : HOLLOW);
+}
+
+static void drawMood(u8g2_t* g, const UiModel& m) {
+  const Stats& s = *m.stats;
+  int mood = s.mood();
+  header(g, m.displayName, "1/2", m.now - m.since);
+  buddy(g, 2, 30, mood >= 3 ? Mood::Happy : mood >= 1 ? Mood::Idle : Mood::Sleep, m.now);
+
+  u8g2_SetFont(g, FONT);
+  text(g, 48, 28, "Mood");
+  for (int i = 0; i < 4; i++) heart(g, 78 + i * 13, 20, i < mood);
+  text(g, 48, 44, "Fed");
+  u8g2_DrawFrame(g, 78, 36, 48, 9);
+  u8g2_DrawBox(g, 80, 38, s.fed() * 44 / 10, 5);
+  text(g, 48, 60, "Level " + std::to_string(s.level()));
+}
+
+static std::string shortNumber(uint32_t n) {
+  char b[16];
+  if (n < 1000) snprintf(b, sizeof(b), "%u", (unsigned)n);
+  else if (n < 1000000) snprintf(b, sizeof(b), "%u.%uK", (unsigned)(n / 1000), (unsigned)(n / 100 % 10));
+  else snprintf(b, sizeof(b), "%u.%uM", (unsigned)(n / 1000000), (unsigned)(n / 100000 % 10));
+  return b;
+}
+
+static void drawStats(u8g2_t* g, const UiModel& m) {
+  header(g, "Stats", "2/2", 0);
+  const struct { const char* label; std::string value; } ROWS[] = {
+      {"Approved", std::to_string(m.stats->approved)},
+      {"Denied", std::to_string(m.stats->denied)},
+      {"Tokens", shortNumber(m.stats->tokens)},
+      // Only the desktop knows this one.
+      {"Today", m.state->hasTokens ? shortNumber(m.state->tokensToday) : "-"},
+  };
+  u8g2_SetFont(g, FONT);
+  int y = 26;
+  for (const auto& row : ROWS) {
+    text(g, 0, y, row.label);
+    text(g, W - (int)u8g2_GetStrWidth(g, row.value.c_str()), y, row.value);
+    y += LINE_H;
+  }
+}
+
 void uiDraw(u8g2_t* g, const UiModel& m) {
   u8g2_ClearBuffer(g);
   u8g2_SetDrawColor(g, 1);
@@ -198,6 +245,8 @@ void uiDraw(u8g2_t* g, const UiModel& m) {
     case Screen::Attention: drawAttention(g, m); break;
     case Screen::Prompt:    drawPrompt(g, m); break;
     case Screen::Sent:      drawSent(g, m); break;
+    case Screen::Mood:      drawMood(g, m); break;
+    case Screen::Stats:     drawStats(g, m); break;
   }
   if (m.invert) {
     u8g2_SetDrawColor(g, 2);  // XOR

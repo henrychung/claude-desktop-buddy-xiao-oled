@@ -64,6 +64,19 @@ It reconnects by itself after that.
   512 characters end in `...`.
 - The display dims after a minute without activity.
 
+### Mood and stats
+
+Hold **Approve** for about half a second to open the mood page. Press it again
+for the stats page, and once more to close. **Deny** closes either page, and so
+does 15 seconds without a press or anything that needs your attention.
+
+- **Mood** goes up when you approve quickly and down when you deny a lot.
+- **Fed** fills as Claude writes tokens. Every 50,000 is a level.
+- **Tokens** counts only what Claude wrote while the buddy was connected.
+  **Today** comes from the desktop app and covers everything since midnight.
+
+Totals survive a restart, apart from up to 5,000 recent tokens.
+
 Folder drops in the Hardware Buddy window aren't supported.
 
 ## Test without Claude
